@@ -10,11 +10,12 @@ import json
 import os
 import socketserver
 import subprocess
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
 
-PORT = int(os.environ.get("PORT", 5001))
+PORT = int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 5001)
 
 HTML_PAGE = rb"""<!DOCTYPE html>
 <html>
@@ -211,7 +212,7 @@ def fetch_json(url: str, timeout: int = 20) -> dict:
 
 def search_ytdlp(query: str) -> list:
     cmd = [
-        "python3", "-m", "yt_dlp",
+        sys.executable, "-m", "yt_dlp",
         "--flat-playlist", "--dump-single-json", "--no-warnings",
         f"ytsearch10:{query}",
     ]
@@ -232,7 +233,7 @@ def search_ytdlp(query: str) -> list:
 
 def get_ytdlp_stream_url(vid: str) -> str:
     cmd = [
-        "python3", "-m", "yt_dlp",
+        sys.executable, "-m", "yt_dlp",
         "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
         "-g", "--no-warnings",
         f"https://www.youtube.com/watch?v={vid}",
