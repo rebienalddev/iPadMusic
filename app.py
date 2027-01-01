@@ -238,8 +238,13 @@ def get_ytdlp_stream_url(vid: str) -> str:
         "-g", "--no-warnings",
         f"https://www.youtube.com/watch?v={vid}",
     ]
-    out = subprocess.check_output(cmd, timeout=20, stderr=subprocess.DEVNULL)
-    return out.decode("utf-8").strip().splitlines()[0]
+    proc = subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25
+    )
+    if proc.returncode != 0:
+        lines = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise RuntimeError(lines[-1] if lines else "yt-dlp failed")
+    return proc.stdout.decode("utf-8").strip().splitlines()[0]
 
 
 def search_audius(query: str) -> list:
