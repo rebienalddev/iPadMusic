@@ -15,7 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PORT = int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 5001)
+PORT = int(os.environ.get("SERVER_PORT") or os.environ.get("PORT") or 5001)
 
 HTML_PAGE = rb"""<!DOCTYPE html>
 <html>
