@@ -218,7 +218,7 @@ li.active .artist {
 """
 
 
-def fetch_json(url: str, timeout: int = 10) -> dict:
+def fetch_json(url: str, timeout: int = 20) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "iPadMusic/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -289,12 +289,29 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 tracks = search_archive(q)
                 self._send_json({"tracks": tracks})
             except Exception as e:
-                self._send_json({"error": str(e)}, 500)
+                # Fallback to iTunes Search API (30s M4A previews) if Archive.org is unreachable
+                try:
+                    it_url = f"https://itunes.apple.com/search?term={urllib.parse.quote(q)}&media=music&limit=25"
+                    it_data = fetch_json(it_url)
+                    tracks = []
+                    for r in it_data.get("results", []):
+                        if r.get("previewUrl"):
+                            tracks.append({
+                                "id": "url:" + r["previewUrl"],
+                                "title": r.get("trackName", "Unknown"),
+                                "artist": r.get("artistName", "Unknown"),
+                            })
+                    self._send_json({"tracks": tracks})
+                except Exception:
+                    self._send_json({"error": str(e)}, 500)
         elif parsed.path == "/api/stream_url":
             qs = urllib.parse.parse_qs(parsed.query)
             ident = qs.get("id", [""])[0].strip()
             if not ident:
                 self._send_json({"url": ""})
+                return
+            if ident.startswith("url:"):
+                self._send_json({"url": ident[4:]})
                 return
             try:
                 mp3 = get_mp3_url(ident)
