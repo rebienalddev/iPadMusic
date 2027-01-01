@@ -23,47 +23,55 @@ HTML_PAGE = rb"""<!DOCTYPE html>
 <style>
 body {
   margin: 0;
-  padding: 10px;
-  background: #111;
-  color: #eee;
-  font-family: Helvetica, Arial, sans-serif;
-  font-size: 15px;
+  padding: 12px;
+  background: #000;
+  color: #fff;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 14px;
 }
 h1 {
-  margin: 0 0 10px 0;
-  font-size: 18px;
-  color: #4cd964;
+  margin: 0 0 12px 0;
+  font-size: 16px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  border-bottom: 2px solid #fff;
+  padding-bottom: 6px;
 }
 form {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 input[type="text"] {
   width: 68%;
   padding: 8px;
-  font-size: 15px;
-  background: #222;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 14px;
+  background: #000;
   color: #fff;
-  border: 1px solid #444;
+  border: 1px solid #fff;
+  border-radius: 0;
 }
 button {
   width: 26%;
   padding: 8px;
-  font-size: 15px;
-  background: #4cd964;
+  font-family: "Courier New", Courier, monospace;
+  font-size: 14px;
+  background: #fff;
   color: #000;
-  border: none;
+  border: 1px solid #fff;
+  border-radius: 0;
   font-weight: bold;
+  text-transform: uppercase;
 }
 #player-box {
-  background: #1c1c1c;
-  padding: 8px;
+  background: #000;
+  padding: 10px;
   margin-bottom: 10px;
-  border: 1px solid #333;
+  border: 1px solid #fff;
 }
 #now-playing {
   font-size: 13px;
-  color: #aaa;
-  margin-bottom: 6px;
+  color: #fff;
+  margin-bottom: 8px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -72,28 +80,34 @@ audio {
   width: 100%;
 }
 #status {
-  font-size: 13px;
-  color: #888;
+  font-size: 12px;
+  color: #aaa;
   margin-bottom: 8px;
+  text-transform: uppercase;
 }
 ul {
   list-style: none;
   margin: 0;
   padding: 0;
+  border-top: 1px solid #444;
 }
 li {
   padding: 10px 8px;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid #444;
   cursor: pointer;
 }
 li.active {
-  background: #223322;
-  color: #4cd964;
+  background: #fff;
+  color: #000;
 }
 .artist {
   display: block;
-  font-size: 12px;
-  color: #888;
+  font-size: 11px;
+  color: #999;
+  margin-top: 2px;
+}
+li.active .artist {
+  color: #333;
 }
 </style>
 </head>
@@ -211,7 +225,7 @@ def fetch_json(url: str, timeout: int = 10) -> dict:
 
 
 def search_archive(query: str) -> list:
-    q = urllib.parse.quote(f"({query}) AND mediatype:audio")
+    q = urllib.parse.quote(f"({query}) AND mediatype:audio AND format:MP3")
     url = (
         f"https://archive.org/advancedsearch.php?q={q}"
         "&fl[]=identifier&fl[]=title&fl[]=creator"
