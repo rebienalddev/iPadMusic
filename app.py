@@ -224,6 +224,27 @@ def fetch_json(url: str, timeout: int = 20) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def search_audius(query: str) -> list:
+    url = (
+        f"https://discoveryprovider.audius.co/v1/tracks/search"
+        f"?query={urllib.parse.quote(query)}&app_name=iPadMusic"
+    )
+    data = fetch_json(url)
+    tracks = []
+    for d in data.get("data", [])[:25]:
+        tid = d.get("id")
+        if not tid:
+            continue
+        title = d.get("title") or "Unknown"
+        artist = (d.get("user") or {}).get("name") or "Unknown"
+        tracks.append({
+            "id": "url:" + f"https://discoveryprovider.audius.co/v1/tracks/{tid}/stream?app_name=iPadMusic",
+            "title": str(title),
+            "artist": str(artist),
+        })
+    return tracks
+
+
 def search_archive(query: str) -> list:
     q = urllib.parse.quote(f"({query}) AND mediatype:audio AND format:MP3")
     url = (
@@ -286,21 +307,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"tracks": []})
                 return
             try:
-                tracks = search_archive(q)
+                tracks = search_audius(q)
+                if not tracks:
+                    tracks = search_archive(q)
                 self._send_json({"tracks": tracks})
             except Exception as e:
-                # Fallback to iTunes Search API (30s M4A previews) if Archive.org is unreachable
                 try:
-                    it_url = f"https://itunes.apple.com/search?term={urllib.parse.quote(q)}&media=music&limit=25"
-                    it_data = fetch_json(it_url)
-                    tracks = []
-                    for r in it_data.get("results", []):
-                        if r.get("previewUrl"):
-                            tracks.append({
-                                "id": "url:" + r["previewUrl"],
-                                "title": r.get("trackName", "Unknown"),
-                                "artist": r.get("artistName", "Unknown"),
-                            })
+                    tracks = search_archive(q)
                     self._send_json({"tracks": tracks})
                 except Exception:
                     self._send_json({"error": str(e)}, 500)
