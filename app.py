@@ -9,6 +9,8 @@ import http.server
 import json
 import os
 import socketserver
+import subprocess
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -172,27 +174,10 @@ li.active .artist {
     }
     activeLi = li;
     li.className = "active";
-    nowPlaying.innerHTML = "Loading: " + escapeHtml(t.title);
-
-    var xhr = new XMLHttpRequest();
-    xhr.open("GET", "/api/stream_url?id=" + encodeURIComponent(t.id), true);
-    xhr.onreadystatechange = function() {
-      if (xhr.readyState === 4) {
-        if (xhr.status === 200) {
-          var data = JSON.parse(xhr.responseText);
-          if (data.url) {
-            nowPlaying.innerHTML = escapeHtml(t.title);
-            audio.src = data.url;
-            audio.play();
-          } else {
-            nowPlaying.innerHTML = "No MP3 found for this item";
-          }
-        } else {
-          nowPlaying.innerHTML = "Failed to load track";
-        }
-      }
-    };
-    xhr.send();
+    nowPlaying.innerHTML = escapeHtml(t.title);
+    audio.src = "/api/audio?id=" + encodeURIComponent(t.id);
+    audio.load();
+    audio.play();
   }
 
   function escapeHtml(s) {
@@ -222,6 +207,38 @@ def fetch_json(url: str, timeout: int = 20) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "iPadMusic/1.0"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def search_ytdlp(query: str) -> list:
+    cmd = [
+        "python3", "-m", "yt_dlp",
+        "--flat-playlist", "--dump-single-json", "--no-warnings",
+        f"ytsearch10:{query}",
+    ]
+    out = subprocess.check_output(cmd, timeout=20, stderr=subprocess.DEVNULL)
+    data = json.loads(out.decode("utf-8"))
+    tracks = []
+    for e in data.get("entries", []):
+        vid = e.get("id")
+        if not vid:
+            continue
+        tracks.append({
+            "id": "yt:" + vid,
+            "title": str(e.get("title") or "Unknown"),
+            "artist": str(e.get("uploader") or e.get("channel") or "YouTube"),
+        })
+    return tracks
+
+
+def get_ytdlp_stream_url(vid: str) -> str:
+    cmd = [
+        "python3", "-m", "yt_dlp",
+        "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
+        "-g", "--no-warnings",
+        f"https://www.youtube.com/watch?v={vid}",
+    ]
+    out = subprocess.check_output(cmd, timeout=20, stderr=subprocess.DEVNULL)
+    return out.decode("utf-8").strip().splitlines()[0]
 
 
 def search_audius(query: str) -> list:
@@ -280,6 +297,31 @@ def get_mp3_url(identifier: str) -> str:
     return ""
 
 
+def resolve_stream_url(ident: str) -> str:
+    if ident.startswith("url:"):
+        return ident[4:]
+    if ident.startswith("yt:"):
+        return get_ytdlp_stream_url(ident[3:])
+    return get_mp3_url(ident)
+
+
+def guess_audio_type(upstream: str, content_type: str = "") -> str:
+    ctype = (content_type or "").split(";")[0].strip().lower()
+    qs = urllib.parse.parse_qs(urllib.parse.urlparse(upstream).query)
+    mime = (qs.get("mime", [""])[0] or "").lower()
+    for candidate in (ctype, mime):
+        if candidate.startswith("audio/"):
+            return candidate
+    low = upstream.lower()
+    if ".mp3" in low:
+        return "audio/mpeg"
+    if ".m4a" in low or ".mp4" in low or ".aac" in low:
+        return "audio/mp4"
+    if ".wav" in low:
+        return "audio/wav"
+    return "audio/mpeg"
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
@@ -290,7 +332,65 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if not getattr(self, "_head_only", False):
+            self.wfile.write(body)
+
+    def _proxy_audio(self, upstream: str):
+        headers = {"User-Agent": "iPadMusic/1.0"}
+        rng = self.headers.get("Range")
+        if not rng and "googlevideo.com" in upstream:
+            rng = "bytes=0-"
+        if rng:
+            headers["Range"] = rng
+        req = urllib.request.Request(upstream, headers=headers)
+        try:
+            resp = urllib.request.urlopen(req, timeout=30)
+        except urllib.error.HTTPError as e:
+            if e.code == 416:
+                self.send_response(416)
+                cr = e.headers.get("Content-Range")
+                if cr:
+                    self.send_header("Content-Range", cr)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            self.send_error(502)
+            return
+        except Exception:
+            self.send_error(502)
+            return
+        try:
+            code = getattr(resp, "status", None) or resp.getcode()
+            self.send_response(code)
+            self.send_header(
+                "Content-Type",
+                guess_audio_type(upstream, resp.headers.get("Content-Type", "")),
+            )
+            clen = resp.headers.get("Content-Length")
+            if clen:
+                self.send_header("Content-Length", clen)
+            crange = resp.headers.get("Content-Range")
+            if crange:
+                self.send_header("Content-Range", crange)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if getattr(self, "_head_only", False):
+                return
+            try:
+                while True:
+                    chunk = resp.read(64 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        finally:
+            resp.close()
+
+    def do_HEAD(self):
+        self._head_only = True
+        self.do_GET()
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -299,7 +399,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(HTML_PAGE)))
             self.end_headers()
-            self.wfile.write(HTML_PAGE)
+            if not getattr(self, "_head_only", False):
+                self.wfile.write(HTML_PAGE)
         elif parsed.path == "/api/search":
             qs = urllib.parse.parse_qs(parsed.query)
             q = qs.get("q", [""])[0].strip()
@@ -307,28 +408,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"tracks": []})
                 return
             try:
-                tracks = search_audius(q)
+                tracks = search_ytdlp(q)
                 if not tracks:
-                    tracks = search_archive(q)
+                    tracks = search_audius(q)
                 self._send_json({"tracks": tracks})
             except Exception as e:
                 try:
-                    tracks = search_archive(q)
+                    tracks = search_audius(q)
                     self._send_json({"tracks": tracks})
                 except Exception:
                     self._send_json({"error": str(e)}, 500)
+        elif parsed.path == "/api/audio":
+            qs = urllib.parse.parse_qs(parsed.query)
+            ident = qs.get("id", [""])[0].strip()
+            if not ident:
+                self.send_error(404)
+                return
+            try:
+                upstream = resolve_stream_url(ident)
+            except Exception:
+                self.send_error(502)
+                return
+            if not upstream:
+                self.send_error(404)
+                return
+            self._proxy_audio(upstream)
         elif parsed.path == "/api/stream_url":
             qs = urllib.parse.parse_qs(parsed.query)
             ident = qs.get("id", [""])[0].strip()
             if not ident:
                 self._send_json({"url": ""})
                 return
-            if ident.startswith("url:"):
-                self._send_json({"url": ident[4:]})
-                return
             try:
-                mp3 = get_mp3_url(ident)
-                self._send_json({"url": mp3})
+                self._send_json({"url": resolve_stream_url(ident)})
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
         else:
