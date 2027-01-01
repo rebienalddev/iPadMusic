@@ -210,9 +210,21 @@ def fetch_json(url: str, timeout: int = 20) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+COOKIE_PATH = ""
+
+
 def ytdlp_cookie_args() -> list:
-    if os.path.exists("cookies.txt"):
-        return ["--cookies", "cookies.txt"]
+    global COOKIE_PATH
+    here = os.path.dirname(os.path.abspath(__file__))
+    for p in (
+        os.path.join(here, "cookies.txt"),
+        os.path.join("/home/container", "cookies.txt"),
+        "cookies.txt",
+    ):
+        if os.path.exists(p):
+            COOKIE_PATH = p
+            return ["--cookies", p]
+    COOKIE_PATH = "missing"
     return []
 
 
@@ -470,7 +482,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 self._send_json({"url": resolve_stream_url(ident)})
             except Exception as e:
-                self._send_json({"error": str(e)}, 500)
+                self._send_json(
+                    {"error": str(e), "cookies": COOKIE_PATH or "not checked"},
+                    500,
+                )
         else:
             self.send_error(404)
 
