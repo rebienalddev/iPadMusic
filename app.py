@@ -210,12 +210,18 @@ def fetch_json(url: str, timeout: int = 20) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def ytdlp_cookie_args() -> list:
+    if os.path.exists("cookies.txt"):
+        return ["--cookies", "cookies.txt"]
+    return []
+
+
 def search_ytdlp(query: str) -> list:
     cmd = [
         sys.executable, "-m", "yt_dlp",
         "--flat-playlist", "--dump-single-json", "--no-warnings",
         f"ytsearch10:{query}",
-    ]
+    ] + ytdlp_cookie_args()
     out = subprocess.check_output(cmd, timeout=20, stderr=subprocess.DEVNULL)
     data = json.loads(out.decode("utf-8"))
     tracks = []
@@ -237,7 +243,7 @@ def get_ytdlp_stream_url(vid: str) -> str:
         "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
         "-g", "--no-warnings",
         f"https://www.youtube.com/watch?v={vid}",
-    ]
+    ] + ytdlp_cookie_args()
     last_err = "yt-dlp failed"
     for extra in (
         [],
