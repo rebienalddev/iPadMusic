@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: ipad-music
+    runtime: python
+    buildCommand: ""
+    startCommand: python3 app.py
+    plan: free
