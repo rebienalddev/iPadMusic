@@ -232,19 +232,35 @@ def search_ytdlp(query: str) -> list:
 
 
 def get_ytdlp_stream_url(vid: str) -> str:
-    cmd = [
+    base = [
         sys.executable, "-m", "yt_dlp",
         "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
         "-g", "--no-warnings",
         f"https://www.youtube.com/watch?v={vid}",
     ]
-    proc = subprocess.run(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25
-    )
-    if proc.returncode != 0:
-        lines = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise RuntimeError(lines[-1] if lines else "yt-dlp failed")
-    return proc.stdout.decode("utf-8").strip().splitlines()[0]
+    last_err = "yt-dlp failed"
+    for extra in (
+        [],
+        ["--extractor-args", "youtube:player_client=android_vr"],
+        ["--extractor-args", "youtube:player_client=tv,web_safari"],
+        ["--extractor-args", "youtube:player_client=ios"],
+    ):
+        try:
+            proc = subprocess.run(
+                base + extra, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25
+            )
+        except subprocess.TimeoutExpired:
+            last_err = "yt-dlp timeout"
+            continue
+        if proc.returncode == 0:
+            lines = proc.stdout.decode("utf-8").strip().splitlines()
+            if lines:
+                return lines[0]
+            last_err = "yt-dlp returned no url"
+            continue
+        err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        last_err = err[-1] if err else "yt-dlp failed"
+    raise RuntimeError(last_err)
 
 
 def search_audius(query: str) -> list:
