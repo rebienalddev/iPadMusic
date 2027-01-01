@@ -9,6 +9,7 @@ import http.server
 import json
 import os
 import socketserver
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -228,6 +229,24 @@ def ytdlp_cookie_args() -> list:
     return []
 
 
+def js_runtime_args() -> list:
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = [
+        "/home/container/local/bin/deno",
+        os.path.join(os.getcwd(), "local", "bin", "deno"),
+        os.path.join(here, "local", "bin", "deno"),
+        os.path.expanduser("~/.local/bin/deno"),
+        shutil.which("deno") or "",
+    ]
+    for p in candidates:
+        if p and os.path.exists(p):
+            return [
+                "--js-runtimes", "deno:" + p,
+                "--remote-components", "ejs:github",
+            ]
+    return []
+
+
 def search_ytdlp(query: str) -> list:
     cmd = [
         sys.executable, "-m", "yt_dlp",
@@ -255,7 +274,7 @@ def get_ytdlp_stream_url(vid: str) -> str:
         "-f", "bestaudio[ext=m4a]/bestaudio[ext=mp4]/bestaudio",
         "-g", "--no-warnings",
         f"https://www.youtube.com/watch?v={vid}",
-    ] + ytdlp_cookie_args()
+    ] + ytdlp_cookie_args() + js_runtime_args()
     last_err = "yt-dlp failed"
     for extra in (
         [],
@@ -265,7 +284,7 @@ def get_ytdlp_stream_url(vid: str) -> str:
     ):
         try:
             proc = subprocess.run(
-                base + extra, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25
+                base + extra, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45
             )
         except subprocess.TimeoutExpired:
             last_err = "yt-dlp timeout"
